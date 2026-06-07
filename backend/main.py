@@ -18,11 +18,12 @@ app = FastAPI(title="AI Ad Image Generator API")
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# Allow CORS for local development
+# Allow CORS — defaults to all origins; set FRONTEND_URL env var to restrict to your Vercel domain
+FRONTEND_URL = os.getenv("FRONTEND_URL", "*")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
+    allow_origins=[FRONTEND_URL],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -108,13 +109,21 @@ async def process_image_generation(task_id: str, prompt: str, aspect_ratio: str,
             f.write(image_bytes)
             
         TASKS[task_id]["status"] = "completed"
-        TASKS[task_id]["image_url"] = f"http://localhost:8000/static/{output_filename}"
+        base_url = os.getenv("RAILWAY_PUBLIC_DOMAIN", "http://localhost:8080")
+        if not base_url.startswith("http"):
+            base_url = f"https://{base_url}"
+        TASKS[task_id]["image_url"] = f"{base_url}/static/{output_filename}"
         print(f"Task {task_id}: Completed successfully!")
         
     except Exception as e:
         print(f"Task {task_id}: Failed! Error: {str(e)}")
         TASKS[task_id]["status"] = "failed"
         TASKS[task_id]["error"] = str(e)
+
+
+@app.get("/")
+async def root():
+    return {"status": "ok", "message": "AI Image Generator API"}
 
 
 @app.post("/api/v1/generate")
@@ -147,4 +156,5 @@ async def health_check():
     return {"status": "ok"}
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    port = int(os.getenv("PORT", 8080))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)
